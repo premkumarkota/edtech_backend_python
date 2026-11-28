@@ -67,6 +67,24 @@ class Settings(BaseSettings):
     ANTHROPIC_API_KEY: str = ""              # paste your key here (in .env.dev): ANTHROPIC_API_KEY=sk-ant-...
     ANTHROPIC_MODEL: str = "claude-sonnet-5"
 
+    # Email (Mailgun) + subscription invoices. Same Mailgun account as LuxeHome.
+    # Empty API key → invoices are still numbered (admin can resend later), but
+    # no email is sent (status "not_configured").
+    MAILGUN_API_KEY: str = ""
+    MAILGUN_DOMAIN: str = ""
+    MAILGUN_BASE_URL: str = "https://api.mailgun.net"   # EU region: https://api.eu.mailgun.net
+    # The sender address must be on MAILGUN_DOMAIN.
+    MAILGUN_FROM: str = "MyMentor <invoices@mail.luxehome.quontriz.com>"
+    # Seller printed on every invoice (Razorpay collections run on the Quontriz account).
+    INVOICE_SELLER_NAME: str = "Quontriz Technologies Pvt Ltd"
+    INVOICE_SELLER_ADDRESS: str = (
+        "Innov8 Vasavi Gachibowli, Vasavi's Shalom Sky City, 7th Floor, Tower-1, "
+        "Unit No-701 to 710, Gachibowli, Kondapur, Hyderabad, Telangana 500081"
+    )
+    INVOICE_SELLER_GSTIN: str = "36AABCQ3005D1Z1"   # empty → title "INVOICE" instead of "TAX INVOICE"
+    INVOICE_PREFIX: str = "MM"
+    INVOICE_SUPPORT_EMAIL: str = "support@quontriz.com"
+
     # App — override with DEBUG=true in .env.dev for local development
     DEBUG: bool = False
 

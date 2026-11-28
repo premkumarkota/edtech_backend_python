@@ -36,3 +36,5 @@ APScheduler>=3.10.0
 # AI quiz generation (Claude / Anthropic)
 anthropic>=0.69.0
 
+# Subscription invoice PDFs (emailed via Mailgun)
+fpdf2>=2.8.1

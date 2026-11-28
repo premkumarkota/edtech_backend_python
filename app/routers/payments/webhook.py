@@ -9,7 +9,7 @@ Source of truth for payment AND payout status.
 Always returns 200 to Razorpay (non-200 causes infinite retries).
 
 Handles:
-  payment.captured  → activate student subscription
+  payment.captured  → activate student subscription + email invoice (Mailgun)
   payment.failed    → fail student subscription
   payout.processed                    → WithdrawalRequest completed + FCM teacher
   payout.failed / reversed / rejected → WithdrawalRequest failed (money back to balance) + FCM teacher
@@ -19,7 +19,7 @@ import json
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, Request, Depends
+from fastapi import APIRouter, BackgroundTasks, Request, Depends
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -30,6 +30,7 @@ from app.services import cashfree_payout_service as cashfree_payouts
 from app.services import razorpay_payout_service as razorpayx
 from app.services.razorpay_service import verify_webhook_signature
 from app.services.subscription_service import activate_subscription, fail_subscription
+from app.services.subscription_invoice import send_invoice_in_background
 from app.services.withdrawal_settlement import (
     mark_withdrawal_completed,
     mark_withdrawal_failed,
@@ -43,6 +44,7 @@ router = APIRouter()
 @router.post("/razorpay")
 async def razorpay_webhook(
     request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     """
@@ -99,7 +101,10 @@ async def razorpay_webhook(
                     return {"status": "amount_mismatch"}
 
                 # Activate (idempotent — safe if app already activated)
-                activate_subscription(sub.id, payment_id, db)
+                activated = activate_subscription(sub.id, payment_id, db)
+                if activated is not None:
+                    # First activation (app callback didn't get there first) → email invoice.
+                    background_tasks.add_task(send_invoice_in_background, activated.id)
                 print(f"INFO: Subscription {sub.id} activated via webhook. Payment: {payment_id}")
 
             # Log the webhook event regardless

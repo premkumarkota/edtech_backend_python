@@ -16,7 +16,7 @@ class StudentSyncRequest(BaseModel):
 class StudentOnboardingRequest(BaseModel):
     """Student fills in profile during onboarding"""
     name: str
-    email: Optional[str] = None
+    email: Optional[str] = None   # required (checked in the handler for a friendly message)
     profile_image_url: Optional[str] = None
     dob: str
     age: int

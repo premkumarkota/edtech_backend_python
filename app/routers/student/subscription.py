@@ -6,7 +6,7 @@ POST  /api/student/subscription/verify-payment  Step 2: Verify & activate subscr
 GET   /api/student/subscription/status          Current subscription status
 """
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List
 
@@ -27,6 +27,7 @@ from app.services.subscription_service import (
     can_repurchase, REPURCHASE_THRESHOLD_MINS,
 )
 from app.config import settings
+from app.services.subscription_invoice import send_invoice_in_background
 
 router = APIRouter()
 
@@ -121,6 +122,7 @@ def create_subscription_order(
 @router.post("/verify-payment", response_model=SubscriptionStatusResponse)
 def verify_and_activate(
     payload: VerifyPaymentRequest,
+    background_tasks: BackgroundTasks,
     student: User = Depends(get_current_student),
     db: Session = Depends(get_db),
 ):
@@ -148,8 +150,11 @@ def verify_and_activate(
     if not sub:
         raise HTTPException(status_code=404, detail="Subscription order not found.")
 
-    # 3. Activate (idempotent)
-    activate_subscription(sub.id, payload.razorpay_payment_id, db)
+    # 3. Activate (idempotent). Returns the sub only on the call that actually
+    #    activated it, so the invoice is emailed once (webhook may win the race).
+    activated = activate_subscription(sub.id, payload.razorpay_payment_id, db)
+    if activated is not None:
+        background_tasks.add_task(send_invoice_in_background, activated.id)
 
     # 4. Return fresh status
     return build_status_response(student.id, db)

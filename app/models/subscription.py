@@ -79,6 +79,14 @@ class StudentSubscription(Base):
     razorpay_payment_id = Column(String(100), unique=True, nullable=True)
     amount_paid         = Column(Numeric(10, 2), nullable=True)
 
+    # --- Invoice (emailed via Mailgun after activation; app/services/subscription_invoice.py) ---
+    invoice_number       = Column(String(40), unique=True, nullable=True)   # MM/26-27/000001
+    invoice_issued_at    = Column(DateTime(timezone=True), nullable=True)
+    invoice_email_status = Column(String(20), nullable=True)   # sent | failed | no_email | not_configured
+    invoice_email_error  = Column(Text, nullable=True)
+    invoice_emailed_to   = Column(String(255), nullable=True)
+    invoice_emailed_at   = Column(DateTime(timezone=True), nullable=True)
+
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

@@ -205,6 +205,31 @@ def _ensure_quiz_question_image_column():
         print(f"WARNING: quiz question image patch failed: {e}")
 
 
+def _ensure_subscription_invoice_columns():
+    """Invoice columns on student_subscriptions + number sequence. Mirrors alembic q1r2s3t4u5v6."""
+    if engine.dialect.name != "postgresql":
+        return
+    from sqlalchemy import text as _sql
+    try:
+        with engine.begin() as conn:
+            for col, typ in (("invoice_number", "VARCHAR(40)"),
+                             ("invoice_issued_at", "TIMESTAMPTZ"),
+                             ("invoice_email_status", "VARCHAR(20)"),
+                             ("invoice_email_error", "TEXT"),
+                             ("invoice_emailed_to", "VARCHAR(255)"),
+                             ("invoice_emailed_at", "TIMESTAMPTZ")):
+                conn.execute(_sql(
+                    f"ALTER TABLE student_subscriptions ADD COLUMN IF NOT EXISTS {col} {typ}"
+                ))
+            conn.execute(_sql(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_student_subscriptions_invoice_number "
+                "ON student_subscriptions (invoice_number)"
+            ))
+            conn.execute(_sql("CREATE SEQUENCE IF NOT EXISTS subscription_invoice_seq START 1"))
+    except Exception as e:  # never block startup on this
+        print(f"WARNING: subscription invoice patch failed: {e}")
+
+
 _DEFAULT_EXAM_CATEGORIES = ("Entrance Exams", "Competitive Exams", "Academic Exams")
 
 
@@ -252,6 +277,7 @@ async def lifespan(app: FastAPI):
         _ensure_quiz_question_image_column()
         _ensure_streak_columns()
         _ensure_teacher_terms_columns()
+        _ensure_subscription_invoice_columns()
     except Exception as e:
         print(f"WARNING: DB error on startup: {e}")
 

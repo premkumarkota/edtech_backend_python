@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status, File, UploadFile
 from datetime import datetime, timezone
+from typing import Optional
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import get_current_student
@@ -101,6 +102,16 @@ def sync_student(request: StudentSyncRequest, db: Session = Depends(get_db)):
     )
 
 
+def _clean_email(raw: Optional[str]) -> Optional[str]:
+    """Trim + lowercase; None when empty. 400 when it doesn't look like an email."""
+    email = (raw or "").strip().lower()
+    if not email:
+        return None
+    if "@" not in email or "." not in email.split("@")[-1] or " " in email or len(email) > 255:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Please enter a valid email")
+    return email
+
+
 @router.patch("/onboarding", response_model=StudentProfileResponse)
 def complete_student_onboarding(
     request: StudentOnboardingRequest,
@@ -111,23 +122,28 @@ def complete_student_onboarding(
     Student completes onboarding by providing name and optional details.
     Called after first sync when is_new_user=true.
     """
+    # Email is mandatory: subscription invoices are emailed to it.
+    email = _clean_email(request.email) or current_user.email
+    if not email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please enter your email address. We send your payment invoices there.",
+        )
+    existing = db.query(User).filter(
+        User.email == email, User.id != current_user.id
+    ).first()
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email already in use"
+        )
+
     current_user.name = request.name
     current_user.onboarding_completed = True
+    current_user.email = email
 
     if request.profile_image_url:
         current_user.profile_image_url = request.profile_image_url
-
-    if request.email:
-        # Check email not already taken
-        existing = db.query(User).filter(
-            User.email == request.email, User.id != current_user.id
-        ).first()
-        if existing:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Email already in use"
-            )
-        current_user.email = request.email
 
     # Validate Category
     from app.models.category import Category
@@ -234,15 +250,15 @@ def update_student_profile(
         current_user.name = name[:100]
 
     if "email" in data:
-        email = (data["email"] or "").strip().lower() or None
-        if email:
-            if "@" not in email or "." not in email.split("@")[-1]:
-                raise HTTPException(status.HTTP_400_BAD_REQUEST, "Please enter a valid email")
-            taken = db.query(User).filter(
-                User.email == email, User.id != current_user.id
-            ).first()
-            if taken:
-                raise HTTPException(status.HTTP_400_BAD_REQUEST, "Email already in use")
+        email = _clean_email(data["email"])
+        if not email:
+            # Email can't be removed — invoices are sent to it.
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Email is required")
+        taken = db.query(User).filter(
+            User.email == email, User.id != current_user.id
+        ).first()
+        if taken:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Email already in use")
         current_user.email = email
 
     profile = db.query(StudentProfile).filter(

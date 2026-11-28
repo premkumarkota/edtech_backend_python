@@ -2,8 +2,9 @@
 Admin — Subscription Management
 GET   /api/admin/subscriptions              List all subscriptions (with student name + plan name)
 PATCH /api/admin/subscriptions/{id}/cancel  Force-cancel an active subscription
+POST  /api/admin/subscriptions/{id}/resend-invoice  Email the invoice again (Mailgun)
 """
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload
 from typing import List, Optional
 from datetime import datetime, timezone
@@ -14,6 +15,7 @@ from app.models.user import User
 from app.models.subscription import StudentSubscription, SubscriptionPlan, SubscriptionStatus
 
 from app.services.subscription_service import mock_tests_used_in
+from app.services import subscription_invoice
 router = APIRouter()
 
 
@@ -46,6 +48,7 @@ def _serialize(sub: StudentSubscription, db: Session = None) -> dict:
         "razorpay_order_id": sub.razorpay_order_id,
         "razorpay_payment_id": sub.razorpay_payment_id,
         "created_at": sub.created_at.isoformat() if sub.created_at else None,
+        **subscription_invoice.payload(sub),
     }
 
 
@@ -83,3 +86,26 @@ def cancel_subscription(
     sub.status = SubscriptionStatus.CANCELLED.value
     db.commit()
     return {"message": "Subscription cancelled successfully"}
+
+
+@router.post("/{sub_id}/resend-invoice")
+def resend_invoice(
+    sub_id: int,
+    to: Optional[str] = Body(None, embed=True, description="Override recipient; default = student's email"),
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Email the subscription invoice again. The invoice number never changes."""
+    sub = db.query(StudentSubscription).filter(StudentSubscription.id == sub_id).first()
+    if not sub:
+        raise HTTPException(status_code=404, detail="Subscription not found")
+    if not subscription_invoice.is_eligible(sub):
+        raise HTTPException(status_code=400, detail="This subscription has not been paid, so it has no invoice")
+    recipient = (to or "").strip().lower() or None
+    if recipient and ("@" not in recipient or "." not in recipient.split("@")[-1]):
+        raise HTTPException(status_code=400, detail="Please enter a valid email")
+
+    result = subscription_invoice.send_invoice(db, sub_id, to=recipient)
+    if result["status"] != subscription_invoice.SENT:
+        raise HTTPException(status_code=400, detail=result.get("error") or "Invoice email failed")
+    return {"message": f"Invoice {result['invoice_number']} sent to {result['to']}", **result}
