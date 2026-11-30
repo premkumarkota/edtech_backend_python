@@ -85,6 +85,14 @@ class Settings(BaseSettings):
     INVOICE_PREFIX: str = "MM"
     INVOICE_SUPPORT_EMAIL: str = "support@quontriz.com"
 
+    # Google Maps Platform — SERVER key only (never shipped in the apps).
+    # Needs "Geocoding API" + "Places API (New)" enabled. Empty → location
+    # endpoints return 503 "Location service is not set up yet".
+    GOOGLE_MAPS_API_KEY: str = ""
+
+    # Lead-plan invoices (home tuition). No GST on lead plans (client decision).
+    LEAD_INVOICE_PREFIX: str = "MML"
+
     # App — override with DEBUG=true in .env.dev for local development
     DEBUG: bool = False
 

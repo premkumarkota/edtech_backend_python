@@ -211,13 +211,26 @@ def _plan_lines(sub: StudentSubscription) -> list[str]:
     return lines
 
 
-def build_pdf(sub: StudentSubscription) -> bytes:
-    """A4 invoice for one subscription (loaded with plan + student)."""
+def render_invoice_pdf(
+    *,
+    invoice_number: str | None,
+    issued_at: datetime | None,
+    order_id: str | None,
+    payment_id: str | None,
+    bill_name: str,
+    bill_lines: list[str | None],
+    description: str,
+    total: float,
+    gst: bool = True,
+) -> bytes:
+    """Shared A4 invoice layout (subscriptions + home-tuition lead plans).
+    gst=False → title "INVOICE", no GSTIN line, no "inclusive of taxes" note."""
+    show_gstin = gst and bool(settings.INVOICE_SELLER_GSTIN)
     pdf = FPDF(format="A4")
     pdf.set_auto_page_break(auto=True, margin=18)
     pdf.set_margins(15, 15, 15)
     pdf.add_page()
-    pdf.set_title(f"Invoice {sub.invoice_number}")
+    pdf.set_title(f"Invoice {invoice_number}")
     pdf.set_author(settings.INVOICE_SELLER_NAME)
     width = pdf.w - pdf.l_margin - pdf.r_margin
 
@@ -237,7 +250,7 @@ def build_pdf(sub: StudentSubscription) -> bytes:
     pdf.cell(width / 2 - (text_x - pdf.l_margin), 10, "MyMentor")
     pdf.set_text_color(*SLATE_900)
     pdf.set_font("Helvetica", "B", 16)
-    title = "TAX INVOICE" if settings.INVOICE_SELLER_GSTIN else "INVOICE"
+    title = "TAX INVOICE" if show_gstin else "INVOICE"
     pdf.cell(width / 2, 10, title, align="R", new_x="LMARGIN", new_y="NEXT")
     pdf.set_y(max(pdf.get_y(), top + logo_size) + 1)
 
@@ -247,7 +260,7 @@ def build_pdf(sub: StudentSubscription) -> bytes:
     pdf.set_font("Helvetica", "", 9)
     pdf.set_text_color(*SLATE_500)
     pdf.multi_cell(width * 0.6, 4.5, _t(settings.INVOICE_SELLER_ADDRESS), new_x="LMARGIN", new_y="NEXT")
-    if settings.INVOICE_SELLER_GSTIN:
+    if show_gstin:
         pdf.cell(0, 5, _t(f"GSTIN: {settings.INVOICE_SELLER_GSTIN}"), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(3)
     pdf.set_draw_color(*SLATE_200)
@@ -256,10 +269,10 @@ def build_pdf(sub: StudentSubscription) -> bytes:
 
     # Invoice facts (left) + bill to (right).
     facts = [
-        ("Invoice No.", sub.invoice_number or "-"),
-        ("Invoice date", _date(sub.invoice_issued_at)),
-        ("Order ID", sub.razorpay_order_id or "-"),
-        ("Payment ID", sub.razorpay_payment_id or "-"),
+        ("Invoice No.", invoice_number or "-"),
+        ("Invoice date", _date(issued_at)),
+        ("Order ID", order_id or "-"),
+        ("Payment ID", payment_id or "-"),
         ("Payment", "Paid online (Razorpay)"),
     ]
     top = pdf.get_y()
@@ -272,7 +285,6 @@ def build_pdf(sub: StudentSubscription) -> bytes:
         pdf.cell(width / 2 - 26, 5.5, _t(value), new_x="LMARGIN", new_y="NEXT")
     left_bottom = pdf.get_y()
 
-    student = sub.student
     right_x = pdf.l_margin + width / 2 + 4
     pdf.set_xy(right_x, top)
     pdf.set_text_color(*SLATE_500)
@@ -280,21 +292,14 @@ def build_pdf(sub: StudentSubscription) -> bytes:
     pdf.cell(0, 5, "BILL TO", new_x="LEFT", new_y="NEXT")
     pdf.set_text_color(*SLATE_900)
     pdf.set_font("Helvetica", "B", 10)
-    pdf.cell(0, 5.5, _t((student.name if student else None) or "Student"), new_x="LEFT", new_y="NEXT")
+    pdf.cell(0, 5.5, _t(bill_name), new_x="LEFT", new_y="NEXT")
     pdf.set_font("Helvetica", "", 9)
-    for line in (student.phone_number if student else None, student.email if student else None):
+    for line in bill_lines:
         if line:
             pdf.cell(0, 5, _t(line), new_x="LEFT", new_y="NEXT")
     pdf.set_xy(pdf.l_margin, max(left_bottom, pdf.get_y()) + 5)
 
     # Item table.
-    total = _amount(sub)
-    plan_name = sub.plan.name if sub.plan else f"Plan #{sub.plan_id}"
-    description = f"MyMentor subscription - {plan_name}"
-    details = _plan_lines(sub)
-    if details:
-        description += "\n" + "\n".join(details)
-
     pdf.set_font("Helvetica", "", 9)
     pdf.set_draw_color(*SLATE_200)
     head = FontFace(emphasis="BOLD", color=(255, 255, 255), fill_color=INDIGO)
@@ -332,13 +337,36 @@ def build_pdf(sub: StudentSubscription) -> bytes:
     # Footer.
     pdf.ln(8)
     pdf.set_font("Helvetica", "", 8)
-    for note in (
-        "Prices are inclusive of all applicable taxes.",
-        f"Questions about this invoice? Write to {settings.INVOICE_SUPPORT_EMAIL} quoting {sub.invoice_number}.",
+    notes = [
+        f"Questions about this invoice? Write to {settings.INVOICE_SUPPORT_EMAIL} quoting {invoice_number}.",
         "This is a computer-generated invoice and does not need a signature.",
-    ):
+    ]
+    if gst:
+        notes.insert(0, "Prices are inclusive of all applicable taxes.")
+    for note in notes:
         pdf.multi_cell(0, 4.5, _t(note), new_x="LMARGIN", new_y="NEXT")
     return bytes(pdf.output())
+
+
+def build_pdf(sub: StudentSubscription) -> bytes:
+    """A4 invoice for one subscription (loaded with plan + student)."""
+    plan_name = sub.plan.name if sub.plan else f"Plan #{sub.plan_id}"
+    description = f"MyMentor subscription - {plan_name}"
+    details = _plan_lines(sub)
+    if details:
+        description += "\n" + "\n".join(details)
+    student = sub.student
+    return render_invoice_pdf(
+        invoice_number=sub.invoice_number,
+        issued_at=sub.invoice_issued_at,
+        order_id=sub.razorpay_order_id,
+        payment_id=sub.razorpay_payment_id,
+        bill_name=(student.name if student else None) or "Student",
+        bill_lines=[student.phone_number if student else None, student.email if student else None],
+        description=description,
+        total=_amount(sub),
+        gst=True,
+    )
 
 
 def pdf_filename(sub: StudentSubscription) -> str:

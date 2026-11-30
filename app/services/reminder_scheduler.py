@@ -163,6 +163,16 @@ def start_scheduler() -> None:
         max_instances=1,
         misfire_grace_time=60,
     )
+    # Home tuition: expire stale open leads + lead-credit expiry reminders (hourly).
+    from app.services.home_tuition_service import run_home_tuition_jobs
+    _scheduler.add_job(
+        run_home_tuition_jobs,
+        trigger=IntervalTrigger(hours=1),
+        id="home_tuition_jobs",
+        replace_existing=True,
+        max_instances=1,
+        misfire_grace_time=1800,
+    )
     _scheduler.start()
     logger.info("Session reminder + auto-close scheduler started (every 2 min).")
 

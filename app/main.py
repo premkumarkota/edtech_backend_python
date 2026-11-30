@@ -72,6 +72,10 @@ from app.routers.student import study_planner as student_study_planner
 from app.routers.student import notifications as student_notifications
 from app.routers.admin import exams as admin_exams
 from app.routers.admin import streaks as admin_streaks
+from app.routers.admin import home_tuition as admin_home_tuition
+from app.routers.common import location as common_location
+from app.routers.student import home_tuition as student_home_tuition
+from app.routers.teacher import leads as teacher_leads
 from app.routers.student import streak as student_streak
 from app.services.reminder_scheduler import start_scheduler, stop_scheduler
 from app.services.ai_plan_scheduler import start_ai_plan_scheduler, stop_ai_plan_scheduler
@@ -230,6 +234,40 @@ def _ensure_subscription_invoice_columns():
         print(f"WARNING: subscription invoice patch failed: {e}")
 
 
+def _ensure_home_tuition_schema():
+    """Teacher location columns + lead invoice sequence (new tables come from
+    create_all). Mirrors alembic r2s3t4u5v6w7."""
+    if engine.dialect.name != "postgresql":
+        return
+    from sqlalchemy import text as _sql
+    try:
+        with engine.begin() as conn:
+            for col, typ in (("latitude", "NUMERIC(9,6)"), ("longitude", "NUMERIC(9,6)"),
+                             ("city", "VARCHAR(100)"), ("locality", "VARCHAR(150)"),
+                             ("pin_code", "VARCHAR(10)")):
+                conn.execute(_sql(
+                    f"ALTER TABLE teacher_profiles ADD COLUMN IF NOT EXISTS {col} {typ}"
+                ))
+            conn.execute(_sql(
+                "CREATE INDEX IF NOT EXISTS ix_teacher_profiles_city ON teacher_profiles (city)"
+            ))
+            conn.execute(_sql("CREATE SEQUENCE IF NOT EXISTS lead_invoice_seq START 1"))
+            # Client-approved launch plans, seeded once (admin edits them afterwards).
+            if conn.execute(_sql("SELECT COUNT(*) FROM lead_plans")).scalar() == 0:
+                for order, (name, price, credits, days, popular) in enumerate((
+                    ("Starter", 99, 5, 7, False),
+                    ("Basic", 199, 15, 15, True),
+                    ("Standard", 399, 40, 30, False),
+                    ("Premium", 699, 100, 60, False),
+                ), start=1):
+                    conn.execute(_sql(
+                        "INSERT INTO lead_plans (name, price, credits, validity_days, is_popular, "
+                        "display_order, is_active) VALUES (:n, :p, :c, :d, :pop, :o, true)"
+                    ), {"n": name, "p": price, "c": credits, "d": days, "pop": popular, "o": order})
+    except Exception as e:  # never block startup on this
+        print(f"WARNING: home tuition schema patch failed: {e}")
+
+
 _DEFAULT_EXAM_CATEGORIES = ("Entrance Exams", "Competitive Exams", "Academic Exams")
 
 
@@ -278,6 +316,7 @@ async def lifespan(app: FastAPI):
         _ensure_streak_columns()
         _ensure_teacher_terms_columns()
         _ensure_subscription_invoice_columns()
+        _ensure_home_tuition_schema()
     except Exception as e:
         print(f"WARNING: DB error on startup: {e}")
 
@@ -495,6 +534,22 @@ app.include_router(student_notifications.router,
 app.include_router(student_streak.router,
                    prefix="/api/student/streak",
                    tags=["Student - Learning Streaks"])
+
+app.include_router(student_home_tuition.router,
+                   prefix="/api/student/home-tuition",
+                   tags=["Student - Home Tuition"])
+
+app.include_router(common_location.router,
+                   prefix="/api/common/location",
+                   tags=["Common - Location"])
+
+app.include_router(teacher_leads.router,
+                   prefix="/api/teacher",
+                   tags=["Teacher - Home Tuition Leads"])
+
+app.include_router(admin_home_tuition.router,
+                   prefix="/api/admin/home-tuition",
+                   tags=["Admin - Home Tuition"])
 
 # ═══════════════════════════════════════════════════════════════
 # TEACHER APP APIs

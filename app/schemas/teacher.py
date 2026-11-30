@@ -30,6 +30,10 @@ class TeacherOnboardingRequest(BaseModel):
     experience_years: Optional[int] = None
     institution_name: Optional[str] = None
     location: Optional[str] = None
+    # Teaching location pin (GPS / searched). City + PIN are resolved on the server.
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    locality: Optional[str] = None
 
     # education: [{ "degree": "B.Tech", "institution": "IIT Delhi", "year_of_passing": 2010 }]
     education: Optional[List[Any]] = None
@@ -110,6 +114,13 @@ class TeacherProfileResponse(BaseModel):
     subjects: Optional[List[str]] = None
     languages: Optional[List[str]] = None
     achievements: Optional[str] = None
+
+    # Teaching location (home tuition leads)
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    city: Optional[str] = None
+    locality: Optional[str] = None
+    pin_code: Optional[str] = None
 
     created_at: Optional[datetime] = None
 

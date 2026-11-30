@@ -34,6 +34,11 @@ _CATEGORY_MAP = {
     "withdrawal_rejected": "system",
     "profile_approved": "system",
     "profile_rejected": "system",
+    "home_tuition_lead": "offers",
+    "home_tuition_assigned": "system",
+    "home_tuition_expired": "system",
+    "lead_credits_low": "system",
+    "lead_credits_expiring": "system",
 }
 
 

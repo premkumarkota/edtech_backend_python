@@ -9,7 +9,8 @@ Source of truth for payment AND payout status.
 Always returns 200 to Razorpay (non-200 causes infinite retries).
 
 Handles:
-  payment.captured  → activate student subscription + email invoice (Mailgun)
+  payment.captured  → activate student subscription + email invoice (Mailgun),
+                      or a tutor's home-tuition lead plan (credits + invoice)
   payment.failed    → fail student subscription
   payout.processed                    → WithdrawalRequest completed + FCM teacher
   payout.failed / reversed / rejected → WithdrawalRequest failed (money back to balance) + FCM teacher
@@ -31,6 +32,8 @@ from app.services import razorpay_payout_service as razorpayx
 from app.services.razorpay_service import verify_webhook_signature
 from app.services.subscription_service import activate_subscription, fail_subscription
 from app.services.subscription_invoice import send_invoice_in_background
+from app.services import home_tuition_service
+from app.models.home_tuition import TeacherLeadPurchase
 from app.services.withdrawal_settlement import (
     mark_withdrawal_completed,
     mark_withdrawal_failed,
@@ -72,13 +75,30 @@ async def razorpay_webhook(
     event = payload.get("event", "")
     print(f"INFO: Razorpay webhook received: {event}")
 
-    # 3. Handle payment.captured → Activate subscription
+    # 3. Handle payment.captured → Activate subscription (or tutor lead plan)
     if event == "payment.captured":
         try:
             payment_entity = payload["payload"]["payment"]["entity"]
             order_id = payment_entity.get("order_id")
             payment_id = payment_entity.get("id")
             amount_paise = payment_entity.get("amount", 0)
+
+            # Home tuition lead plan bought by a tutor?
+            purchase = db.query(TeacherLeadPurchase).filter(
+                TeacherLeadPurchase.razorpay_order_id == order_id
+            ).first()
+            if purchase:
+                expected = int(purchase.amount * 100)
+                if amount_paise != expected:
+                    print(f"WARNING: Lead plan amount mismatch for order {order_id}. "
+                          f"Expected {expected}, got {amount_paise}.")
+                    return {"status": "amount_mismatch"}
+                activated = home_tuition_service.activate_purchase(db, order_id, payment_id)
+                if activated is not None:
+                    background_tasks.add_task(
+                        home_tuition_service.send_lead_invoice_in_background, activated.id)
+                print(f"INFO: Lead plan purchase {purchase.id} handled via webhook. Payment: {payment_id}")
+                return {"status": "ok"}
 
             # Find the pending subscription
             sub = db.query(StudentSubscription).filter(
@@ -122,6 +142,7 @@ async def razorpay_webhook(
             payment_id = payment_entity.get("id")
 
             fail_subscription(order_id, db)
+            home_tuition_service.fail_purchase(db, order_id)
             _log_webhook_event(order_id, payment_id, event, payload, db)
             logger.info(f"Subscription for order {order_id} marked as failed.")
 

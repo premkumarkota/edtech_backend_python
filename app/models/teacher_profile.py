@@ -72,6 +72,14 @@ class TeacherProfile(Base):
     available_now_expires_at = Column(DateTime(timezone=True), nullable=True)
     last_seen_at = Column(DateTime(timezone=True), nullable=True)
 
+    # ── Teaching location (home tuition leads) ───────────────────────────────
+    # Set from a GPS / searched pin; city + PIN come from Google on the server.
+    latitude  = Column(Numeric(9, 6), nullable=True)
+    longitude = Column(Numeric(9, 6), nullable=True)
+    city      = Column(String(100), nullable=True, index=True)
+    locality  = Column(String(150), nullable=True)
+    pin_code  = Column(String(10), nullable=True)
+
     # Teacher Terms "I agree" at onboarding (app/services/legal_content.py)
     teacher_terms_accepted_at = Column(DateTime(timezone=True), nullable=True)
     legal_version = Column(String(20), nullable=True)

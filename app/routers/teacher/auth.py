@@ -61,6 +61,11 @@ def _build_teacher_response(user: User, db: Session) -> dict:
         "subjects":         profile.subjects if profile else [],
         "languages":        profile.languages if profile else [],
         "achievements":     profile.achievements if profile else None,
+        "latitude":         float(profile.latitude) if (profile and profile.latitude is not None) else None,
+        "longitude":        float(profile.longitude) if (profile and profile.longitude is not None) else None,
+        "city":             profile.city if profile else None,
+        "locality":         profile.locality if profile else None,
+        "pin_code":         profile.pin_code if profile else None,
         # category_id is already in user.__dict__
     }
 
@@ -207,6 +212,16 @@ def complete_teacher_onboarding(
         profile.institution_name = request.institution_name
     if request.location is not None:
         profile.location = request.location
+    if request.latitude is not None and request.longitude is not None:
+        # Server resolves city/locality/PIN from the pin (also refreshes `location` text).
+        from app.services.home_tuition_service import apply_teacher_location
+        try:
+            apply_teacher_location(db, profile, request.latitude, request.longitude, request.locality)
+        except HTTPException as exc:
+            # Location service down / not configured → don't block registration;
+            # the tutor is asked again when opening Home Tuition Leads.
+            if exc.status_code != 503:
+                raise
     if request.education is not None:
         profile.education = request.education
     if request.experience is not None:
