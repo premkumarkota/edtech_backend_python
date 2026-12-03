@@ -491,17 +491,21 @@ def _session_reminder_job() -> None:
     (IST), send a push notification with today's session info for that slot.
     Runs every 5 minutes.
     """
+    from app.services import job_gate
     from app.utils.fcm import notify_student_study_reminder
+
+    now_utc = datetime.now(timezone.utc)
+    now_ist = now_utc + _IST_OFFSET
+    current_time_ist = now_ist.time()
+    # Window: current time to +5 minutes
+    window_end_ist = (now_ist + timedelta(minutes=5)).time()
+    # Skip the DB (lets Neon sleep) unless an active study slot starts in this window.
+    if not job_gate.study_reminder_due(current_time_ist, window_end_ist):
+        return
 
     db = SessionLocal()
     try:
-        now_utc = datetime.now(timezone.utc)
-        now_ist = now_utc + _IST_OFFSET
         today_ist = now_ist.date()
-        current_time_ist = now_ist.time()
-
-        # Window: current time to +5 minutes
-        window_end_ist = (now_ist + timedelta(minutes=5)).time()
 
         # Handle midnight wraparound (e.g., 23:57 → 00:02)
         wraps_midnight = window_end_ist < current_time_ist

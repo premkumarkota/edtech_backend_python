@@ -32,9 +32,14 @@ def _utc(dt: datetime) -> datetime:
 
 
 def auto_close_stale_sessions() -> None:
+    from app.services import job_gate
+    now = datetime.now(timezone.utc)
+    # Skip the DB (lets Neon sleep) unless a live session is past its close time.
+    if not job_gate.auto_close_due(now):
+        return
+
     db = SessionLocal()
     try:
-        now = datetime.now(timezone.utc)
         candidates = (
             db.query(VideoCallSession)
             .filter(VideoCallSession.status == SessionStatus.IN_PROGRESS.value)

@@ -3,7 +3,9 @@ Session Reminder Scheduler
 Runs as a background thread inside the FastAPI process.
 
 Every 2 minutes, scans for sessions starting in ~15 minutes and sends
-push notifications to both the student and teacher.
+push notifications to both the student and teacher. The 2-minute jobs check
+`job_gate` first and only touch the database when something is due, so Neon
+can scale to zero between sessions.
 
 The `reminder_sent` flag on VideoCallSession prevents duplicate sends
 even if multiple app instances are running simultaneously.
@@ -20,6 +22,7 @@ from app.models.session import VideoCallSession, SessionStatus
 from app.models.user import User
 from app.utils.fcm import notify_session_reminder
 from app.services.session_auto_close import auto_close_stale_sessions
+from app.services import job_gate
 
 logger = logging.getLogger(__name__)
 
@@ -34,11 +37,15 @@ def _send_reminders() -> None:
     send push notifications to student + teacher.
     Marks reminder_sent=True atomically to prevent duplicates.
     """
+    now        = datetime.now(timezone.utc)
+    window_min = now + timedelta(minutes=_REMIND_BEFORE_MINS) - timedelta(seconds=_WINDOW_SECS)
+    window_max = now + timedelta(minutes=_REMIND_BEFORE_MINS) + timedelta(seconds=_WINDOW_SECS)
+    # Skip the DB (lets Neon sleep) unless a booked session falls in this window.
+    if not job_gate.session_reminder_due(window_min, window_max):
+        return
+
     db = SessionLocal()
     try:
-        now        = datetime.now(timezone.utc)
-        window_min = now + timedelta(minutes=_REMIND_BEFORE_MINS) - timedelta(seconds=_WINDOW_SECS)
-        window_max = now + timedelta(minutes=_REMIND_BEFORE_MINS) + timedelta(seconds=_WINDOW_SECS)
 
         sessions = (
             db.query(VideoCallSession)
